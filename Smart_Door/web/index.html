@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Secure Lock</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e1e2f, #2a2a40);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 2rem;
+            border-radius: 15px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+            text-align: center;
+            width: 80%;
+            max-width: 400px;
+        }
+
+        h1 {
+            margin-bottom: 2rem;
+        }
+
+        input {
+            width: 100%;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border: none;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            font-size: 1.2rem;
+            text-align: center;
+        }
+
+        input:focus {
+            outline: 2px solid #4CAF50;
+        }
+
+        button {
+            width: 100%;
+            padding: 1rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            margin-bottom: 1rem;
+            transition: transform 0.1s;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        #connectBtn {
+            background-color: #2196F3;
+            color: white;
+        }
+
+        #unlockBtn {
+            background-color: #4CAF50;
+            color: white;
+            display: none;
+        }
+
+
+        .status-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-top: 1rem;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            background-color: #ff4444;
+            border-radius: 50%;
+            margin-right: 10px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+
+        .status-indicator.connected {
+            background-color: #4CAF50;
+            box-shadow: 0 0 8px #4CAF50;
+        }
+
+        #status {
+            margin: 0;
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+
+
+        .history-container {
+            margin-top: 2rem;
+            width: 100%;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            padding: 1rem;
+            text-align: left;
+            box-sizing: border-box;
+        }
+
+        .history-header {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+            padding-bottom: 5px;
+            margin-bottom: 10px;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+
+        #clearHistory {
+            background: #ff4444;
+            border: none;
+            color: white;
+            font-size: 0.8rem;
+            cursor: pointer;
+            padding: 5px 10px;
+            border-radius: 4px;
+            text-decoration: none;
+        }
+
+        #historyList {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+
+        .history-item {
+            padding: 8px 5px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            grid-template-columns: 1fr 2fr;
+            gap: 10px;
+            font-size: 0.9rem;
+        }
+
+        .history-event {
+            color: #fff;
+            font-weight: 500;
+        }
+
+        .history-event.wrong {
+            color: #ff4444;
+        }
+
+        .history-time {
+            color: #aaa;
+            text-align: right;
+        }
+
+        .history-time {
+            color: #aaa;
+            text-align: right;
+        }
+
+        .empty-history {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+            font-style: italic;
+        }
+
+
+        #historyList::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        #historyList::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+        }
+
+        #historyList::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+        <h1>Secure Door</h1>
+        <button id="connectBtn" onclick="connectToDevice()">Connect to Bluetooth</button>
+
+        <div id="controlPanel" style="display:none;">
+            <input type="password" id="passwordInput" placeholder="Enter PIN" maxlength="4">
+            <button id="unlockBtn" onclick="unlockDoor()" style="display:block;">UNLOCK</button>
+        </div>
+
+        <div class="status-container">
+            <div id="connectionDot" class="status-indicator"></div>
+            <p id="status">Disconnected</p>
+        </div>
+
+        <div class="history-container">
+            <div class="history-header">
+                <span>ACTIVITY LOG</span>
+                <button id="clearHistory" onclick="clearHistory()">DELETE ALL</button>
+            </div>
+            <ul id="historyList">
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        const serviceUuid = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+        const characteristicUuid = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+        let myCharacteristic;
+        let myDevice;
+
+        async function connectToDevice() {
+            try {
+                updateStatus("Searching...");
+                myDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ name: 'ESP32_Secure_Door' }],
+                    optionalServices: [serviceUuid]
+                });
+
+                updateStatus("Connecting...");
+                const server = await myDevice.gatt.connect();
+                const service = await server.getPrimaryService(serviceUuid);
+                myCharacteristic = await service.getCharacteristic(characteristicUuid);
+
+                updateStatus("Connected!");
+                document.getElementById("connectionDot").classList.add("connected");
+                document.getElementById("connectBtn").style.display = 'none';
+                document.getElementById("controlPanel").style.display = 'block';
+
+                myDevice.addEventListener('gattserverdisconnected', onDisconnected);
+
+            } catch (error) {
+                console.error(error);
+                updateStatus("Error: " + error.message);
+            }
+        }
+
+
+        document.getElementById("passwordInput").addEventListener("input", function () {
+            if (this.value.length === 4) {
+                unlockDoor();
+            }
+        });
+
+        async function unlockDoor() {
+            const password = document.getElementById("passwordInput").value;
+            if (!myCharacteristic) return;
+
+            try {
+                const encoder = new TextEncoder();
+                await myCharacteristic.writeValue(encoder.encode(password));
+                updateStatus("Sent: " + password);
+
+
+                let status = "Wrong Password";
+                if (password === "1234" || password === "9999") {
+                    status = "Unlocked";
+                }
+
+                addToHistory(status);
+
+                setTimeout(() => document.getElementById("passwordInput").value = '', 500);
+            } catch (error) {
+                console.error(error);
+                updateStatus("Send Failed: " + error.message);
+            }
+        }
+
+        function onDisconnected(event) {
+            updateStatus("Device Disconnected");
+            document.getElementById("connectionDot").classList.remove("connected");
+            document.getElementById("connectBtn").style.display = 'block';
+            document.getElementById("controlPanel").style.display = 'none';
+            myCharacteristic = null;
+        }
+
+        function updateStatus(msg) {
+            document.getElementById("status").innerText = msg;
+        }
+
+
+        function loadHistory() {
+            const history = JSON.parse(localStorage.getItem('door_history') || '[]');
+            renderHistory(history);
+        }
+
+        function addToHistory(status) {
+            const now = new Date();
+            const timeStr = now.toLocaleDateString() + ", " + now.toLocaleTimeString();
+
+            let history = JSON.parse(localStorage.getItem('door_history') || '[]');
+            history.unshift({ time: timeStr, event: status });
+            if (history.length > 50) history.pop();
+
+            localStorage.setItem('door_history', JSON.stringify(history));
+            renderHistory(history);
+        }
+
+        function renderHistory(history) {
+            const list = document.getElementById("historyList");
+            list.innerHTML = "";
+
+            if (history.length === 0) {
+                list.innerHTML = "<div class='empty-history'>No history available</div>";
+                return;
+            }
+
+            history.forEach(item => {
+                const li = document.createElement("li");
+                li.className = "history-item";
+                const eventClass = item.event === "Wrong Password" ? "history-event wrong" : "history-event";
+                li.innerHTML = `<span class="${eventClass}">${item.event}</span> <span class="history-time">${item.time}</span>`;
+                list.appendChild(li);
+            });
+        }
+
+        function clearHistory() {
+            localStorage.removeItem('door_history');
+            renderHistory([]);
+        }
+
+
+        loadHistory();
+    </script>
+
+</body>
+
+</html>
